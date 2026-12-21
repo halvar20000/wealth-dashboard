@@ -2910,4 +2910,13 @@ STRINGS: dict[str, str] = {
     "The bank consent is over for {names}. Connect again with the button on the overview or the account page.": "Le consentement bancaire est terminé pour {names}. Reconnecte-toi avec le bouton de la vue d’ensemble ou de la page du compte.",
     "The key works, but these bank consents have run out or were ended by the bank. Nothing syncs from them until you connect again — one click each, then the bank's login.": "La clé fonctionne, mais ces consentements bancaires ont expiré ou ont été clos par la banque. Rien ne s’en synchronise tant que tu ne te reconnectes pas — un clic chacun, puis la connexion de la banque.",
     "Every bank consent is valid.": "Tous les consentements bancaires sont valides.",
+    "waiting": "en attente",
+    "syncing…": "synchronisation…",
+    "1 new booking": "1 nouvelle écriture",
+    "{n} new bookings": "{n} nouvelles écritures",
+    "up to date": "à jour",
+    "Syncing {done} of {total}…": "Synchronisation {done} sur {total}…",
+    "Done: {ok} of {total} accounts synced, {n} new bookings.": "Terminé : {ok} comptes sur {total} synchronisés, {n} nouvelles écritures.",
+    "The bank consent is over.": "Le consentement bancaire est terminé.",
+    "Could not start the sync. Try again.": "La synchronisation n’a pas pu démarrer. Réessaie.",
 }

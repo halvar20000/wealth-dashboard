@@ -73,11 +73,138 @@
     {% else %}{{ _("No automatic sync has run yet.") }}{% endif %}
     {% if cfg.auto_sync %}{{ _f("The next one is at {time}.", time=cfg.sync_time) }}{% else %}{{ _("Automatic sync is off.") }}{% endif %}
   </p>
-  <form method="post">
+  <form method="post" id="sync-form">
     <input type="hidden" name="form" value="sync_all">
-    <button type="submit">{{ _("Sync all accounts now") }}</button>
+    <button type="submit" id="sync-button">{{ _("Sync all accounts now") }}</button>
   </form>
+  {# The run, as it happens: a bar and one line per account. Without
+     JavaScript the button still posts the form and the page waits. #}
+  <div id="sync-progress" class="sync-progress" hidden>
+    <div class="pbar-wrap">
+      <div class="pbar"><div class="pbar-fill pbar-gain" id="sync-fill" style="width:0%"></div></div>
+      <span class="pbar-pct" id="sync-count"></span>
+    </div>
+    <p class="sub" id="sync-summary" aria-live="polite"></p>
+    <ul class="sync-list" id="sync-list"></ul>
+  </div>
 </div>
+<script>
+(function () {
+  const T = {
+    pending: {{ _("waiting") | tojson }},
+    running: {{ _("syncing…") | tojson }},
+    one: {{ _("1 new booking") | tojson }},
+    many: {{ _("{n} new bookings") | tojson }},
+    none: {{ _("up to date") | tojson }},
+    progress: {{ _("Syncing {done} of {total}…") | tojson }},
+    done: {{ _("Done: {ok} of {total} accounts synced, {n} new bookings.") | tojson }},
+    empty: {{ _("No account is connected to a bank yet.") | tojson }},
+    lapsed: {{ _("The bank consent is over.") | tojson }},
+    again: {{ _("Connect {bank} again") | tojson }},
+    failed: {{ _("Could not start the sync. Try again.") | tojson }},
+  };
+  const START = {{ url_for("api_sync_start") | tojson }};
+  const STATUS = {{ url_for("api_sync_status") | tojson }};
+  const CONNECT = {{ url_for("connect_start", account_id=0) | tojson }};
+  const ACCOUNT = {{ url_for("account_detail", account_id=0) | tojson }};
+  const form = document.getElementById("sync-form");
+  const button = document.getElementById("sync-button");
+  const box = document.getElementById("sync-progress");
+  const fill = document.getElementById("sync-fill");
+  const count = document.getElementById("sync-count");
+  const summary = document.getElementById("sync-summary");
+  const list = document.getElementById("sync-list");
+  const fmt = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (k in v ? v[k] : m));
+  const forId = (url, id) => url.replace(/\/0(\/|$)/, "/" + id + "$1");
+
+  function detail(it) {
+    if (it.status === "pending") return T.pending;
+    if (it.status === "running") return T.running;
+    if (it.status === "ok") return it.inserted === 1 ? T.one : it.inserted ? fmt(T.many, {n: it.inserted}) : T.none;
+    return it.lapsed ? T.lapsed : (it.error || "");
+  }
+
+  function row(it) {
+    const li = document.createElement("li");
+    li.className = "sync-item sync-" + it.status;
+    const mark = document.createElement("span");
+    mark.className = "sync-mark";
+    mark.setAttribute("aria-hidden", "true");
+    mark.textContent = {pending: "○", running: "◌", ok: "✓", error: "✕"}[it.status] || "";
+    const name = document.createElement("a");
+    name.href = forId(ACCOUNT, it.account_id);
+    name.textContent = it.account;
+    const src = document.createElement("span");
+    src.className = "sub";
+    src.textContent = it.source || "";
+    const info = document.createElement("span");
+    info.className = "sync-detail";
+    info.textContent = detail(it);
+    li.append(mark, name, src, info);
+    if (it.status === "error" && it.lapsed) {
+      const f = document.createElement("form");
+      f.method = "post";
+      f.action = forId(CONNECT, it.account_id);
+      f.className = "form inline";
+      for (const [k, v] of [["aspsp_name", it.source], ["aspsp_country", it.country || "DE"]]) {
+        const i = document.createElement("input");
+        i.type = "hidden"; i.name = k; i.value = v;
+        f.append(i);
+      }
+      const b = document.createElement("button");
+      b.type = "submit"; b.textContent = fmt(T.again, {bank: it.source});
+      f.append(b);
+      li.append(f);
+    }
+    return li;
+  }
+
+  function show(st) {
+    if (!st.items || !st.items.length) {
+      if (!st.running && st.started_at) { box.hidden = false; summary.textContent = T.empty; }
+      return;
+    }
+    box.hidden = false;
+    const pct = st.total ? Math.round(100 * st.done / st.total) : 0;
+    fill.style.width = pct + "%";
+    fill.className = "pbar-fill " + (st.failed ? "pbar-warn" : "pbar-gain");
+    count.textContent = st.done + " / " + st.total;
+    summary.textContent = st.running
+      ? fmt(T.progress, {done: Math.min(st.done + 1, st.total), total: st.total})
+      : fmt(T.done, {ok: st.total - st.failed, total: st.total, n: st.inserted});
+    list.replaceChildren(...st.items.map(row));
+    button.disabled = !!st.running;
+  }
+
+  async function poll() {
+    try {
+      const st = await (await fetch(STATUS, {credentials: "same-origin"})).json();
+      show(st);
+      if (st.running) setTimeout(poll, 700);
+    } catch (e) { setTimeout(poll, 2000); }
+  }
+
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    button.disabled = true;
+    try {
+      const res = await fetch(START, {method: "POST", credentials: "same-origin"});
+      if (!res.ok) throw new Error(res.status);
+      show(await res.json());
+      poll();
+    } catch (e) {
+      button.disabled = false;
+      box.hidden = false;
+      summary.textContent = T.failed;
+    }
+  });
+
+  // A run already going — started in another tab, or before a reload —
+  // is shown as soon as the page opens.
+  const initial = {{ sync_job | tojson }};
+  if (initial && initial.running) { show(initial); poll(); }
+})();
+</script>
 
 {% endif %}
 {% if section == 'market' %}

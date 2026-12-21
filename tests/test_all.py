@@ -2910,6 +2910,32 @@ check("sync_all reaches every connected account", len(results), 1)
 check("...and reports per account, without error", results[0]["error"], None)
 r = c.post("/settings", data={"form": "sync_all"}, follow_redirects=True)
 check("the Settings button syncs them all", b"across 1 accounts" in r.data, True)
+
+# The button, watched: the page starts a job and polls it, so the
+# progress is on the page, account by account, not in the browser's
+# loading bar.
+from app import sync_jobs                                              # noqa: E402
+r = c.get("/settings/banks")
+check("the sync card has a progress area", b'id="sync-progress"' in r.data, True)
+check("...fed by the status endpoint", b"/api/sync/status" in r.data, True)
+check("a run plans every connected account", sync_jobs.start(background=False), True)
+st = sync_jobs.status()
+check("...and reports each one finished", [(i["status"], i["kind"]) for i in st["items"]], [("ok", "bank")])
+check("...with the counts the bar needs", (st["total"], st["done"], st["failed"], st["running"]), (1, 1, 0, False))
+r = c.get("/api/sync/status")
+check("the status endpoint is JSON", r.get_json()["total"], 1)
+check("...without the internals", "link_id" in r.get_json()["items"][0], False)
+shared.fail_next = (401, '{"error":"CLOSED_SESSION","message":"Session is closed"}')
+sync_jobs.start(background=False)
+item = sync_jobs.status()["items"][0]
+check("a lapsed consent in a run is flagged for the reconnect button",
+      (item["status"], item["lapsed"], item["source"]), ("error", True, "DKB"))
+with sync_jobs._lock:
+    sync_jobs._state["running"] = True
+check("a second start while one runs joins it", c.post("/api/sync/start").get_json()["started"], False)
+with sync_jobs._lock:
+    sync_jobs._state["running"] = False
+banksync.sync_all()
 r = c.post("/settings", data={"base_currency": "EUR", "redirect_url": "http://x/cb",
                               "auto_sync": "1", "sync_time": "07:30"},
            follow_redirects=True)

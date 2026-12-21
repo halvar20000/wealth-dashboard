@@ -11,6 +11,18 @@ minor bump is a feature and a patch is a fix; nothing here is a stable API yet.
 > changelog was introduced. They are accurate about what changed and rounded to
 > the day, not the hour.
 
+## [0.83.0] — 2026-12-21
+
+### Added
+- **"Sync all accounts now" shows its progress on the page.** The button
+  used to sync everything inside the form post, so the only sign of
+  life was the browser's loading bar. Now the sync runs in the
+  background and the Settings card shows a progress bar and one line
+  per account: waiting, syncing, how many new bookings, or what went
+  wrong — with the *Connect … again* button right there when it is the
+  bank consent that is over. A second press, or a second tab, joins the
+  run already going. Without JavaScript the button works as before.
+
 ## [0.82.0] — 2026-12-21
 
 ### Added
