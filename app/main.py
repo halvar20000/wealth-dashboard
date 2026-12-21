@@ -47,7 +47,7 @@ from . import (allocation, benchmark, bills, cashflow, categories, crypto, divid
                manual, mcp, overview, people, performance, screener, screener_etf,
                screener_jobs, splits, stages, subscriptions, tax, upcoming)
 from . import balances
-from . import archive, brokers, expenses, report
+from . import archive, brokers, expenses, report, sync_jobs
 from .brokers import ibkr, kraken, saxo, traderepublic, trading212
 from . import db as db_state
 from .db import get_conn, has_users, init_db
@@ -3302,6 +3302,7 @@ def settings_page(section: str = "general"):
                            rates=fx.status(),
                            last_auto_sync=db_state.get_state("last_auto_sync"),
                            connected_links=_connected_count(),
+                           sync_job=sync_jobs.status(),
                            securities=prices.status(),
                            prices_hours_ago=prices.fetched_hours_ago(),
                            ideas=screener_jobs.status(),
@@ -3323,6 +3324,23 @@ def settings_page(section: str = "general"):
                            csv_mappings=importers.generic.all_mappings(),
                            payslip_mappings=importers.payslip_map.all_mappings(),
                            check=check)
+
+
+# ─── Sync all, with progress ─────────────────────────────────────────
+
+@app.route("/api/sync/start", methods=["POST"])
+@auth.login_required
+def api_sync_start():
+    """Start syncing every connected account, or join the run already
+    going. The page then polls the status below."""
+    started = sync_jobs.start()
+    return jsonify(dict(sync_jobs.status(), started=started))
+
+
+@app.route("/api/sync/status")
+@auth.login_required
+def api_sync_status():
+    return jsonify(sync_jobs.status())
 
 
 # ─── Connecting a bank ───────────────────────────────────────────────

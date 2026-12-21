@@ -951,3 +951,21 @@ tr.future td { color: var(--text-tertiary); }
     cursor: pointer;
 }
 .linklike:hover { color: var(--text-primary); }
+
+/* ─── Sync all, with progress (Settings → Banks) ─────────────── */
+
+.sync-progress { margin-top: 14px; }
+.sync-progress .pbar { height: 10px; }
+.sync-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.sync-item {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px;
+  padding: 6px 0; border-top: 1px solid var(--border); font-size: 13.5px;
+}
+.sync-item .sync-mark { width: 1.2em; text-align: center; font-weight: 600; }
+.sync-item .sync-detail { margin-left: auto; color: var(--text-secondary); }
+.sync-item form { margin: 0; }
+.sync-pending { opacity: .6; }
+.sync-running .sync-mark { color: var(--accent-blue); animation: sync-spin 1s linear infinite; }
+.sync-ok .sync-mark { color: var(--gain); }
+.sync-error .sync-mark, .sync-error .sync-detail { color: var(--loss); }
+@keyframes sync-spin { to { transform: rotate(360deg); } }
