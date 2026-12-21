@@ -431,7 +431,7 @@ with db.get_conn() as conn:
 check("the account is now linked", link["aspsp_name"], "DKB")
 check("...to the right bank account", link["account_uid"], "acct-uid-0001")
 check("...with the consent expiry recorded",
-      link["valid_until"], "2027-01-01T00:00:00+00:00")
+      link["valid_until"], "2030-01-01T00:00:00+00:00")
 check("the used state is consumed", states, 0)
 check("the first sync ran and stored the balance", len(bal), 1)
 check("...choosing the available balance", bal[0]["amount"], 1428.55)
@@ -724,6 +724,112 @@ check("the savings account a consent covers is created once", savings, 1)
 check("...with one link each", [l["account_uid"] for l in links],
       ["acct-uid-0004", "acct-uid-savings-2"])
 check("...both on the newest session", {l["session_id"] for l in links}, {"sess-two-again"})
+
+# A bank lists a consent's accounts in its own order, and DKB put the
+# savings account first. Started from the current account, that gave
+# the current account the savings account's IBAN and balance, created
+# the current account a second time, and left the savings account
+# without a connection. Each bank account goes to its own account,
+# whichever account the user started from.
+def _bank_state():
+    with db.get_conn() as conn:
+        return ({r["iban"]: r["account_id"] for r in conn.execute("SELECT * FROM bank_links")},
+                conn.execute("SELECT COUNT(*) n FROM accounts").fetchone()["n"])
+GIRO, SAVINGS = "DE02120300000000202051", "DE02120300000000202052"
+before, n_accounts = _bank_state()
+savings_id = before[SAVINGS]
+swapped = json.loads(json.dumps(two_again))
+swapped["session_id"] = "sess-swapped"
+swapped["accounts"] = [dict(two_again["accounts"][1], uid="acct-uid-savings-3"),
+                       dict(two_again["accounts"][0], uid="acct-uid-0005")]
+_connect(second_id, swapped)
+after, n_after = _bank_state()
+check("a consent listing the savings account first keeps the current account's IBAN on it",
+      after.get(GIRO), second_id)
+check("...and the savings account's on the savings account", after.get(SAVINGS), savings_id)
+check("...and creates no account", n_after, n_accounts)
+
+# What that bug left behind heals on the next connection: the current
+# account linked to the savings IBAN, the current account made again
+# with its link, and some of its bookings there.
+with db.get_conn() as conn:
+    conn.execute("UPDATE bank_links SET iban = ?, account_uid = 'x-wrong', "
+                 "identification_hash = 'idhash-savings' WHERE account_id = ?",
+                 (SAVINGS, second_id))
+    conn.execute("UPDATE bank_links SET account_uid = 'x-savings-old' WHERE account_id = ?",
+                 (savings_id,))
+    dup = int(conn.execute("INSERT INTO accounts (name, type, currency) "
+                           "VALUES ('DKB Girokonto ···2051', 'bank', 'EUR')").lastrowid)
+    conn.execute("INSERT INTO bank_links (account_id, aspsp_name, aspsp_country, session_id, "
+                 "account_uid, identification_hash, iban) VALUES (?, 'DKB', 'DE', 'sess-bad', "
+                 "'x-giro-new', 'idhash0001', ?)", (dup, GIRO))
+    conn.execute("INSERT INTO transactions (account_id, txn_date, description, amount, "
+                 "currency, external_id) VALUES (?, '2026-12-20', 'NEU', -1, 'EUR', "
+                 "'eb:idhash0001:2026-12-20:1.00:NEU')", (dup,))
+    conn.execute("INSERT INTO transactions (account_id, txn_date, description, amount, "
+                 "currency, external_id) VALUES (?, '2026-12-20', 'ZINS', 1, 'EUR', "
+                 "'eb:idhash-savings:2026-12-20:1.00:ZINS')", (second_id,))
+    for day in ("09-30", "10-31", "11-30"):
+        conn.execute("INSERT INTO transactions (account_id, txn_date, description, amount, "
+                     "currency, external_id) VALUES (?, ?, 'ZINS', 1, 'EUR', ?)",
+                     (savings_id, f"2026-{day}", f"eb:idhash-savings:2026-{day}:1.00:ZINS"))
+healed = json.loads(json.dumps(swapped))
+healed["session_id"] = "sess-healed"
+healed["accounts"][0]["uid"] = "acct-uid-savings-4"
+healed["accounts"][1]["uid"] = "acct-uid-0006"
+_connect(second_id, healed)
+after, _n = _bank_state()
+with db.get_conn() as conn:
+    where = {r["external_id"]: r["account_id"] for r in conn.execute(
+        "SELECT external_id, account_id FROM transactions WHERE external_id IN "
+        "('eb:idhash0001:2026-12-20:1.00:NEU', 'eb:idhash-savings:2026-12-20:1.00:ZINS')")}
+    dup_links = conn.execute("SELECT COUNT(*) n FROM bank_links WHERE account_id = ?",
+                             (dup,)).fetchone()["n"]
+check("a mixed-up renewal heals: the current account gets its IBAN back", after.get(GIRO), second_id)
+check("...the savings account its own", after.get(SAVINGS), savings_id)
+check("...the account made twice loses its link", dup_links, 0)
+check("...and each booking goes home",
+      (where["eb:idhash0001:2026-12-20:1.00:NEU"], where["eb:idhash-savings:2026-12-20:1.00:ZINS"]),
+      (second_id, savings_id))
+with db.get_conn() as conn:
+    conn.execute("DELETE FROM accounts WHERE id = ?", (dup,))
+    conn.execute("DELETE FROM transactions WHERE external_id LIKE 'eb:idhash-savings:%' "
+                 "OR external_id = 'eb:idhash0001:2026-12-20:1.00:NEU'")
+
+# One consent serves both accounts, so disconnecting one must not end
+# it at the bank for the other.
+shared.calls.clear()
+c.post(f"/accounts/{savings_id}/disconnect")
+check("disconnecting one account of a shared consent leaves the consent alone",
+      [x for x in shared.calls if x["method"] == "DELETE"], [])
+_connect(second_id, two_again)
+with db.get_conn() as conn:
+    links = [dict(r) for r in conn.execute("SELECT * FROM bank_links ORDER BY id")]
+check("...and connecting again brings both back on one session",
+      {l["session_id"] for l in links}, {"sess-two-again"})
+
+# A consent that is over says so in words, with the bank's own button.
+shared.fail_next = (401, '{"code":401,"message":"Session is closed","error":"CLOSED_SESSION"}')
+r = c.post(f"/accounts/{second_id}/sync", follow_redirects=True)
+check("a closed session is explained, not dumped", b"consent at the bank has run out" in r.data, True)
+check("...with a button straight to the same bank", b'name="aspsp_name" value="DKB"' in r.data
+      and b"Connect DKB again" in r.data, True)
+check("...the bank's own words still there to read", b"CLOSED_SESSION" in r.data, True)
+check("the overview grades it as expired", any(h["hint"] == "expired" for h in banksync.health()), True)
+r = c.get("/")
+check("...and offers the same button", b"Connect DKB again" in r.data, True)
+with db.get_conn() as conn:
+    conn.execute("UPDATE bank_links SET last_error = 'CLOSED_SESSION'")
+check("one consent, one button, naming every account it served",
+      [len(x["accounts"]) for x in banksync.reconnect_needed()], [2])
+fake_bank.SESSION_STATUS = "CLOSED"
+r = c.get("/settings/banks?check=1")
+check("Test asks the bank about every consent", b"these bank consents have run out" in r.data, True)
+check("...and lists them with the button", b"Connect DKB again" in r.data, True)
+fake_bank.SESSION_STATUS = "AUTHORIZED"
+_connect(second_id, two_again)
+r = c.get("/settings/banks?check=1")
+check("...and says so when every consent is valid", b"Every bank consent is valid" in r.data, True)
 with db.get_conn() as conn:
     conn.execute("DELETE FROM accounts WHERE name LIKE '%Tagesgeld%'")
 

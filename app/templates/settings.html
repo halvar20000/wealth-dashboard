@@ -762,11 +762,11 @@ openssl rsa -in enablebanking_private.key -pubout -out enablebanking_public.pem<
   <form method="post" class="form">
     <input type="hidden" name="form" value="credentials">
     <label for="app_id">{{ _("Application ID") }}</label>
-    <input id="app_id" name="app_id" placeholder="00000000-0000-0000-0000-000000000000"
-           {% if configured %}placeholder="{{ _('stored — paste again to replace') }}"{% endif %}>
+    <input id="app_id" name="app_id"
+           placeholder="{% if configured %}{{ _('stored — paste again to replace') }}{% else %}00000000-0000-0000-0000-000000000000{% endif %}">
     <label for="private_key">{{ _("Private key (PEM)") }}</label>
     <textarea id="private_key" name="private_key" rows="6"
-              placeholder="-----BEGIN PRIVATE KEY-----&#10;...&#10;-----END PRIVATE KEY-----"></textarea>
+              placeholder="{% if configured %}{{ _('stored — paste again to replace') }}{% else %}-----BEGIN PRIVATE KEY-----&#10;...&#10;-----END PRIVATE KEY-----{% endif %}"></textarea>
     <button type="submit">{{ _("Save credentials") }}</button>
   </form>
 
@@ -776,6 +776,19 @@ openssl rsa -in enablebanking_private.key -pubout -out enablebanking_public.pem<
     {% if check and check.ok %}
       <div class="flash flash-ok">{{ _("Working. Registered redirect URLs:") }}
         {{ (check.application.redirect_urls or [_('none')])|join(', ') }}</div>
+      {% if check.reconnect %}
+      <div class="flash flash-error">
+        <p>{{ _("The key works, but these bank consents have run out or were ended by the bank. Nothing syncs from them until you connect again — one click each, then the bank's login.") }}</p>
+        <ul>
+        {% for r in check.reconnect %}
+          <li><strong>{{ r.bank }}</strong>: {{ r.accounts|join(', ') }}
+            {% with rc_account_id=r.account_id, rc_bank=r.bank, rc_country=r.country %}{% include "_bank_reconnect.html" %}{% endwith %}</li>
+        {% endfor %}
+        </ul>
+      </div>
+      {% elif check.reconnect is defined %}
+      <div class="flash flash-ok">{{ _("Every bank consent is valid.") }}</div>
+      {% endif %}
     {% elif check %}
       <div class="flash flash-error">{{ check.error }}</div>
     {% endif %}

@@ -186,6 +186,7 @@
       <span class="sub">{{ h.bank }}</span>
       <span class="health-hint">
         {% if h.hint == 'expired' %}{{ _("Consent expired — reconnect.") }}
+          {% with rc_account_id=h.account_id, rc_bank=h.bank, rc_country=h.country %}{% include "_bank_reconnect.html" %}{% endwith %}
         {% elif h.hint == 'never' %}{{ _("Never synced.") }}
         {% elif h.hint == 'error' %}{{ _f("Last sync failed: {error}", error=h.error) }}
         {% elif h.hint == 'stale' %}{{ _f("Last sync {n} days ago.", n=(h.hours_ago // 24) | int) }}

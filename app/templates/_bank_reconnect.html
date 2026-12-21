@@ -1,0 +1,8 @@
+{# One click back to the bank's login: the bank is the one the link
+   already names, so there is nothing to pick. Expects rc_account_id,
+   rc_bank, rc_country. #}
+<form method="post" action="{{ url_for('connect_start', account_id=rc_account_id) }}" style="display:inline">
+  <input type="hidden" name="aspsp_name" value="{{ rc_bank }}">
+  <input type="hidden" name="aspsp_country" value="{{ rc_country }}">
+  <button type="submit">{{ _f("Connect {bank} again", bank=rc_bank) }}</button>
+</form>

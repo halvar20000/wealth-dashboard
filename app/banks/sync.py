@@ -124,7 +124,8 @@ def complete_connect(code: str, state: str) -> dict:
     linked = []
     valid_until = session.get("access", {}).get("valid_until")
     with get_conn() as conn:
-        for i, acct in enumerate(accounts):
+        found = []
+        for acct in accounts:
             uid = acct.get("uid") or acct.get("account_uid")
             if not uid:
                 continue
@@ -132,15 +133,56 @@ def complete_connect(code: str, state: str) -> dict:
                      or acct.get("identification_hashes", [None])[0]
                      or uid)
             iban = (acct.get("account_id") or {}).get("iban")
-            label = eb.account_label(acct)
+            found.append({"uid": uid, "ident": ident, "iban": iban,
+                          "label": eb.account_label(acct),
+                          "currency": acct.get("currency")})
 
-            # The first bank account goes on the account the user was
-            # connecting. A consent covering several — a current account
-            # and its savings account — creates the extra ones rather
-            # than merging them, because two balances added together is
-            # not a balance.
-            target_id = pending["account_id"] if i == 0 else None
-            existing = _renewable_link(conn, uid, ident, iban, target_id)
+        # Each bank account goes to the account that is already its own,
+        # wherever that is — not to the account the user happened to
+        # start from. A bank lists a consent's accounts in its own order,
+        # and DKB put the savings account first: "the first one goes on
+        # the account I pressed Connect on" gave the current account the
+        # savings account's IBAN and balance, created the current account
+        # a second time, and left the real savings account without a
+        # connection. Only a bank account that is nobody's yet may take
+        # the chosen account — someone moving it to another bank, or
+        # connecting it for the first time.
+        placed: dict[int, int] = {}
+        for i, b in enumerate(found):
+            account_id = _own_account(conn, b["uid"], b["ident"], b["iban"])
+            if account_id is not None and account_id not in placed.values():
+                placed[i] = account_id
+        target = pending["account_id"]
+        if target is not None and target not in placed.values():
+            for i in range(len(found)):
+                if i not in placed:
+                    placed[i] = target
+                    break
+
+        for i, b in enumerate(found):
+            uid, ident, iban = b["uid"], b["ident"], b["iban"]
+            target_id = placed.get(i)
+            if target_id is None:
+                cur = conn.execute(
+                    "INSERT INTO accounts (name, type, currency) VALUES (?, ?, ?)",
+                    (f"{pending['aspsp_name']} {b['label']}", "bank",
+                     b["currency"] or settings.get("base_currency", "EUR")))
+                target_id = int(cur.lastrowid)
+
+            # The same bank account linked to some other account is a
+            # leftover — of a renewal that went to the wrong place, say.
+            # It goes, so one bank account syncs into one account.
+            others = [dict(r) for r in conn.execute(
+                "SELECT * FROM bank_links WHERE account_id != ? AND (account_uid = ? "
+                "OR (iban IS NOT NULL AND iban = ?))", (target_id, uid, iban))]
+            hashes = {ident} | {o["identification_hash"] for o in others
+                                if o["identification_hash"]}
+            for o in others:
+                conn.execute("DELETE FROM bank_links WHERE id = ?", (o["id"],))
+
+            existing = conn.execute("SELECT * FROM bank_links WHERE account_id = ? "
+                                    "ORDER BY id DESC LIMIT 1", (target_id,)).fetchone()
+            existing = dict(existing) if existing else None
             if existing:
                 # A renewal, not a second connection. An account has one
                 # link, and the link is the consent: a new session goes
@@ -154,6 +196,7 @@ def complete_connect(code: str, state: str) -> dict:
                     # today: its bookings are already on record under
                     # the old one, and a re-sync must find them there.
                     ident = existing["identification_hash"] or ident
+                hashes.add(ident)
                 conn.execute(
                     "UPDATE bank_links SET aspsp_name = ?, aspsp_country = ?, "
                     "session_id = ?, account_uid = ?, identification_hash = ?, "
@@ -161,52 +204,64 @@ def complete_connect(code: str, state: str) -> dict:
                     (pending["aspsp_name"], pending["aspsp_country"], session_id,
                      uid, ident, iban, valid_until, existing["id"]))
                 conn.execute("DELETE FROM bank_links WHERE account_id = ? AND id != ?",
-                             (existing["account_id"], existing["id"]))
-                linked.append(label)
-                continue
-
-            if target_id is None:
-                cur = conn.execute(
-                    "INSERT INTO accounts (name, type, currency) VALUES (?, ?, ?)",
-                    (f"{pending['aspsp_name']} {label}", "bank",
-                     acct.get("currency") or settings.get("base_currency", "EUR")))
-                target_id = int(cur.lastrowid)
-            conn.execute(
-                "INSERT INTO bank_links (account_id, provider, aspsp_name, "
-                "aspsp_country, session_id, account_uid, identification_hash, "
-                "iban, valid_until) VALUES (?, 'enablebanking', ?, ?, ?, ?, ?, ?, ?)",
-                (target_id, pending["aspsp_name"], pending["aspsp_country"],
-                 session_id, uid, ident, iban, valid_until))
-            linked.append(label)
+                             (target_id, existing["id"]))
+            else:
+                conn.execute(
+                    "INSERT INTO bank_links (account_id, provider, aspsp_name, "
+                    "aspsp_country, session_id, account_uid, identification_hash, "
+                    "iban, valid_until) VALUES (?, 'enablebanking', ?, ?, ?, ?, ?, ?, ?)",
+                    (target_id, pending["aspsp_name"], pending["aspsp_country"],
+                     session_id, uid, ident, iban, valid_until))
+            # Bookings of this bank account that a wrong link put into
+            # another account come home. The id carries the bank
+            # account's hash, so nothing else can be caught by this.
+            for h in hashes:
+                conn.execute(
+                    "UPDATE transactions SET account_id = ? WHERE account_id != ? "
+                    "AND external_id LIKE ? ESCAPE '\\'",
+                    (target_id, target_id, "eb:" + _like_escape(h) + ":%"))
+            linked.append(b["label"])
 
     return {"account_id": pending["account_id"], "linked": linked,
             "session_id": session_id}
 
 
-def _renewable_link(conn, uid: str, ident: str, iban: str | None,
-                    target_id: int | None):
-    """The link a bank account from a fresh consent renews, or None.
+def _like_escape(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _own_account(conn, uid: str, ident: str, iban: str | None) -> int | None:
+    """The account a bank account from a fresh consent already belongs
+    to, or None.
 
     By Enable Banking's uid first — the same session finished twice,
-    from the callback and the paste page. Then the link on the account
-    the user was connecting: its consent ran out, or they are moving
-    it to another bank, and either way what they asked for is one
-    connection on this account. For the further accounts a consent
-    covers there is no chosen account, so the bank account itself is
-    looked for — by the hash the bank identifies it with, or its IBAN —
-    so a renewal does not create "DKB Tagesgeld" a second time.
+    from the callback and the paste page. Then by the IBAN or the hash
+    the bank identifies it with. Where more than one account claims it
+    — a renewal that once went wrong left the IBAN on two — the one
+    holding its history wins: that is where its bookings are, so that
+    is the account it is. And where no link names it any more, its
+    history still does.
     """
-    row = conn.execute("SELECT * FROM bank_links WHERE account_uid = ?",
+    row = conn.execute("SELECT account_id FROM bank_links WHERE account_uid = ?",
                        (uid,)).fetchone()
-    if row is None and target_id is not None:
-        row = conn.execute("SELECT * FROM bank_links WHERE account_id = ? "
-                           "ORDER BY id DESC LIMIT 1", (target_id,)).fetchone()
-    if row is None and target_id is None:
-        row = conn.execute(
-            "SELECT * FROM bank_links WHERE identification_hash = ? "
-            "OR (iban IS NOT NULL AND iban = ?) ORDER BY id DESC LIMIT 1",
-            (ident, iban)).fetchone()
-    return dict(row) if row else None
+    if row is not None:
+        return int(row["account_id"])
+    links = [dict(r) for r in conn.execute(
+        "SELECT account_id, identification_hash FROM bank_links "
+        "WHERE identification_hash = ? OR (iban IS NOT NULL AND iban = ?) "
+        "ORDER BY id DESC", (ident, iban))]
+    hashes = {ident} | {l["identification_hash"] for l in links if l["identification_hash"]}
+    held: dict[int, int] = {}
+    for h in hashes:
+        for r in conn.execute(
+                "SELECT account_id, COUNT(*) n FROM transactions "
+                "WHERE external_id LIKE ? ESCAPE '\\' GROUP BY account_id",
+                ("eb:" + _like_escape(h) + ":%",)):
+            held[int(r["account_id"])] = held.get(int(r["account_id"]), 0) + int(r["n"])
+    candidates = [int(l["account_id"]) for l in links]
+    if held:
+        return max(held, key=lambda a: (held[a], a in candidates))
+    return candidates[0] if candidates else None
 
 
 def disconnect(account_id: int) -> int:
@@ -222,8 +277,14 @@ def disconnect(account_id: int) -> int:
         links = [dict(r) for r in conn.execute(
             "SELECT id, session_id FROM bank_links WHERE account_id = ?", (account_id,))]
         conn.execute("DELETE FROM bank_links WHERE account_id = ?", (account_id,))
+        # One consent usually covers several accounts — a current
+        # account, its savings account, the children's. Ending it at the
+        # bank would cut all of them off, so it is ended only when this
+        # was the last account it served.
+        shared = {r["session_id"] for r in conn.execute(
+            "SELECT DISTINCT session_id FROM bank_links WHERE session_id IS NOT NULL")}
     for link in links:
-        if link["session_id"]:
+        if link["session_id"] and link["session_id"] not in shared:
             try:
                 client().delete_session(link["session_id"])
             except Exception:                       # noqa: BLE001
@@ -369,7 +430,7 @@ def health(now: datetime | None = None) -> list[dict]:
     now = now or datetime.now(timezone.utc)
     with get_conn() as conn:
         rows = conn.execute(
-            "SELECT bl.id, bl.account_id, bl.aspsp_name, bl.last_sync_at, "
+            "SELECT bl.id, bl.account_id, bl.aspsp_name, bl.aspsp_country, bl.session_id, bl.last_sync_at, "
             "       bl.valid_until, bl.last_error, a.name AS account "
             "  FROM bank_links bl JOIN accounts a ON a.id = bl.account_id "
             " WHERE bl.account_uid IS NOT NULL ORDER BY a.name").fetchall()
@@ -378,7 +439,7 @@ def health(now: datetime | None = None) -> list[dict]:
         days_left = days_until_expiry(r["valid_until"])
         last = _parse_iso(r["last_sync_at"])
         age_h = (now - last).total_seconds() / 3600 if last else None
-        if days_left is not None and days_left < 0:
+        if (days_left is not None and days_left < 0) or consent_lapsed(r["last_error"]):
             status, hint = "red", "expired"
         elif last is None:
             status, hint = "red", "never"
@@ -394,6 +455,7 @@ def health(now: datetime | None = None) -> list[dict]:
             status, hint = "green", "ok"
         out.append({"link_id": r["id"], "account_id": r["account_id"],
                     "account": r["account"], "bank": r["aspsp_name"],
+                    "country": r["aspsp_country"], "session_id": r["session_id"],
                     "last_sync_at": r["last_sync_at"], "hours_ago": age_h,
                     "days_left": days_left, "error": r["last_error"],
                     "status": status, "hint": hint})
@@ -419,6 +481,69 @@ def sync_account(account_id: int) -> dict | None:
             "SELECT id FROM bank_links WHERE account_id = ? LIMIT 1",
             (account_id,)).fetchone()
     return sync_link(int(row["id"])) if row else None
+
+
+# What Enable Banking and the banks say when the consent behind a
+# session is over — run out, ended at the bank, or ended early by the
+# bank itself. DKB closes a session before its valid_until at times, so
+# the date alone does not tell.
+_LAPSED = ("closed_session", "expired_session", "revoked_session",
+           "session is closed", "session is expired", "session expired",
+           "session has expired", "consent expired", "consent has expired",
+           "expired_consent", "consent_expired", "consent is no longer valid")
+
+
+def consent_lapsed(error: str | None) -> bool:
+    """Whether a sync error means "connect again" — the one failure the
+    user can fix, and in one click — rather than something to read."""
+    text = (error or "").lower()
+    return any(m in text for m in _LAPSED)
+
+
+def reconnect_needed() -> list[dict]:
+    """The connections whose consent is over, one per consent: a single
+    new consent at the bank covers every account the old one served, so
+    one button per consent is all there is to press."""
+    groups: dict = {}
+    for h in health():
+        if h["hint"] != "expired":
+            continue
+        key = h["session_id"] or (h["bank"], h["country"], h["account_id"])
+        if key in groups:
+            groups[key]["accounts"].append(h["account"])
+        else:
+            groups[key] = dict(h, accounts=[h["account"]])
+    return list(groups.values())
+
+
+def check_sessions() -> list[dict]:
+    """Ask Enable Banking how every consent in use stands, write what it
+    says onto the links, and return those that need connecting again.
+
+    Part of Settings → Test: the credentials can be fine while every
+    consent behind them is over, and "Working" over a dashboard that
+    has not synced in a week is the wrong answer.
+    """
+    with get_conn() as conn:
+        sessions = [r["session_id"] for r in conn.execute(
+            "SELECT DISTINCT session_id FROM bank_links "
+            "WHERE session_id IS NOT NULL AND account_uid IS NOT NULL")]
+    api = client()
+    for sid in sessions:
+        try:
+            status = str((api.session(sid) or {}).get("status") or "").upper()
+        except eb.EnableBankingError as exc:
+            if not (consent_lapsed(str(exc)) or exc.status == 404):
+                continue
+            status, note = "CLOSED", str(exc)
+        else:
+            if not status or status == "AUTHORIZED":
+                continue
+            note = f"{status}_SESSION: the consent is no longer valid (status {status})"
+        with get_conn() as conn:
+            conn.execute("UPDATE bank_links SET last_error = ? WHERE session_id = ?",
+                         (note[:500], sid))
+    return reconnect_needed()
 
 
 def days_until_expiry(valid_until: str | None) -> int | None:
