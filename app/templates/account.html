@@ -198,7 +198,13 @@
         {% endif %}
       {% endif %}
     </p>
-    {% if link.last_error %}<div class="flash flash-error">{{ link.last_error }}</div>{% endif %}
+    {% if link.lapsed %}
+      <div class="flash flash-error">
+        <p>{{ _f("The consent at {bank} has run out or was ended by the bank, so nothing syncs until you connect again. One click takes you to {bank}'s login; the new consent covers every account the old one did.", bank=link.aspsp_name) }}</p>
+        {% with rc_account_id=account.id, rc_bank=link.aspsp_name, rc_country=link.aspsp_country %}{% include "_bank_reconnect.html" %}{% endwith %}
+        {% if link.last_error %}<details class="sub"><summary>{{ _("What the bank said") }}</summary>{{ link.last_error }}</details>{% endif %}
+      </div>
+    {% elif link.last_error %}<div class="flash flash-error">{{ link.last_error }}</div>{% endif %}
     <form method="post" action="{{ url_for('account_sync', account_id=account.id) }}">
       <button type="submit">{{ _("Sync now") }}</button>
     </form>

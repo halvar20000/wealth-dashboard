@@ -2899,4 +2899,11 @@ STRINGS: dict[str, str] = {
     'As the language writes them': 'Como los escribe el idioma',
     'How amounts are written on these pages and in the weekly e-mail, whatever the language — German text with 1,234.56, or English with 1.234,56. The charts follow the language.': 'Cómo se escriben los importes en estas páginas y en el correo semanal, sea cual sea el idioma — texto alemán con 1,234.56, o inglés con 1.234,56. Los gráficos siguen el idioma.',
     'Language of the mail': 'Idioma del correo',
+    "Connect {bank} again": "Volver a conectar {bank}",
+    "The consent at {bank} has run out or was ended by the bank, so nothing syncs until you connect again. One click takes you to {bank}'s login; the new consent covers every account the old one did.": "El consentimiento en {bank} ha caducado o el banco lo ha cerrado, así que nada se sincroniza hasta que vuelvas a conectar. Un clic te lleva al inicio de sesión de {bank}; el nuevo consentimiento cubre todas las cuentas que cubría el anterior.",
+    "What the bank said": "Lo que dijo el banco",
+    "Sync failed: the consent at the bank has run out or was ended by the bank. Connect again below — one click, then the bank's login.": "La sincronización falló: el consentimiento en el banco ha caducado o el banco lo ha cerrado. Vuelve a conectar abajo — un clic y luego el inicio de sesión del banco.",
+    "The bank consent is over for {names}. Connect again with the button on the overview or the account page.": "El consentimiento bancario ha terminado para {names}. Vuelve a conectar con el botón del resumen o de la página de la cuenta.",
+    "The key works, but these bank consents have run out or were ended by the bank. Nothing syncs from them until you connect again — one click each, then the bank's login.": "La clave funciona, pero estos consentimientos bancarios han caducado o el banco los ha cerrado. Nada se sincroniza de ellos hasta que vuelvas a conectar — un clic cada uno y luego el inicio de sesión del banco.",
+    "Every bank consent is valid.": "Todos los consentimientos bancarios son válidos.",
 }

@@ -2897,4 +2897,11 @@ STRINGS: dict[str, str] = {
     'As the language writes them': 'Wie die Sprache sie schreibt',
     'How amounts are written on these pages and in the weekly e-mail, whatever the language — German text with 1,234.56, or English with 1.234,56. The charts follow the language.': 'Wie Beträge auf diesen Seiten und in der wöchentlichen E-Mail geschrieben werden, unabhängig von der Sprache — deutscher Text mit 1,234.56 oder englischer mit 1.234,56. Die Diagramme folgen der Sprache.',
     'Language of the mail': 'Sprache der Mail',
+    "Connect {bank} again": "Bei {bank} neu verbinden",
+    "The consent at {bank} has run out or was ended by the bank, so nothing syncs until you connect again. One click takes you to {bank}'s login; the new consent covers every account the old one did.": "Die Einwilligung bei {bank} ist abgelaufen oder wurde von der Bank beendet, deshalb wird nichts mehr abgeglichen, bis du neu verbindest. Ein Klick bringt dich zur Anmeldung bei {bank}; die neue Einwilligung gilt für alle Konten, die die alte abgedeckt hat.",
+    "What the bank said": "Was die Bank gemeldet hat",
+    "Sync failed: the consent at the bank has run out or was ended by the bank. Connect again below — one click, then the bank's login.": "Abgleich fehlgeschlagen: Die Einwilligung bei der Bank ist abgelaufen oder wurde von der Bank beendet. Verbinde unten neu — ein Klick, dann die Anmeldung bei der Bank.",
+    "The bank consent is over for {names}. Connect again with the button on the overview or the account page.": "Die Bank-Einwilligung ist vorbei für {names}. Verbinde neu über den Button auf der Übersicht oder der Kontoseite.",
+    "The key works, but these bank consents have run out or were ended by the bank. Nothing syncs from them until you connect again — one click each, then the bank's login.": "Der Schlüssel funktioniert, aber diese Bank-Einwilligungen sind abgelaufen oder wurden von der Bank beendet. Von ihnen wird nichts abgeglichen, bis du neu verbindest — je ein Klick, dann die Anmeldung bei der Bank.",
+    "Every bank consent is valid.": "Jede Bank-Einwilligung ist gültig.",
 }

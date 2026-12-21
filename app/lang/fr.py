@@ -2903,4 +2903,11 @@ STRINGS: dict[str, str] = {
     'As the language writes them': 'Comme la langue les écrit',
     'How amounts are written on these pages and in the weekly e-mail, whatever the language — German text with 1,234.56, or English with 1.234,56. The charts follow the language.': 'Comment les montants s’écrivent sur ces pages et dans l’e-mail hebdomadaire, quelle que soit la langue — texte allemand avec 1,234.56, ou anglais avec 1.234,56. Les graphiques suivent la langue.',
     'Language of the mail': 'Langue de l’e-mail',
+    "Connect {bank} again": "Reconnecter {bank}",
+    "The consent at {bank} has run out or was ended by the bank, so nothing syncs until you connect again. One click takes you to {bank}'s login; the new consent covers every account the old one did.": "Le consentement chez {bank} a expiré ou a été clos par la banque : plus rien ne se synchronise tant que tu ne te reconnectes pas. Un clic t’emmène à la connexion de {bank} ; le nouveau consentement couvre tous les comptes que l’ancien couvrait.",
+    "What the bank said": "Ce qu’a répondu la banque",
+    "Sync failed: the consent at the bank has run out or was ended by the bank. Connect again below — one click, then the bank's login.": "Échec de la synchronisation : le consentement chez la banque a expiré ou a été clos par la banque. Reconnecte-toi ci-dessous — un clic, puis la connexion de la banque.",
+    "The bank consent is over for {names}. Connect again with the button on the overview or the account page.": "Le consentement bancaire est terminé pour {names}. Reconnecte-toi avec le bouton de la vue d’ensemble ou de la page du compte.",
+    "The key works, but these bank consents have run out or were ended by the bank. Nothing syncs from them until you connect again — one click each, then the bank's login.": "La clé fonctionne, mais ces consentements bancaires ont expiré ou ont été clos par la banque. Rien ne s’en synchronise tant que tu ne te reconnectes pas — un clic chacun, puis la connexion de la banque.",
+    "Every bank consent is valid.": "Tous les consentements bancaires sont valides.",
 }

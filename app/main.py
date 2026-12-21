@@ -485,6 +485,8 @@ def account_detail(account_id: int):
     link = dict(link) if link else None
     if link:
         link["days_left"] = banksync.days_until_expiry(link.get("valid_until"))
+        link["lapsed"] = ((link["days_left"] is not None and link["days_left"] < 0)
+                          or banksync.consent_lapsed(link.get("last_error")))
     # The newest reading against the bookings behind it: when a balance
     # moves and no row explains the move, the page says so instead of
     # leaving a net worth nobody can account for.
@@ -1598,7 +1600,11 @@ def account_sync(account_id: int):
         flash(_t("That account is not connected to a bank."), "error")
     else:
         result = banksync.sync_link(int(link["id"]))
-        if result["error"]:
+        if result["error"] and banksync.consent_lapsed(result["error"]):
+            # The one failure with a fix the user can make, and the page
+            # it lands on has the button for it.
+            flash(_t("Sync failed: the consent at the bank has run out or was ended by the bank. Connect again below — one click, then the bank's login."), "error")
+        elif result["error"]:
             flash(_f("Sync failed: {reason}", reason=result["error"]), "error")
         else:
             flash(_n(result["inserted"], "Imported {n} new transaction.",
@@ -3185,6 +3191,10 @@ def settings_page(section: str = "general"):
                 flash(_f("{ok} of {total} accounts synced. Failed: {names}.",
                          ok=len(results) - len(failed), total=len(results),
                          names=", ".join(r["account"] for r in failed)), "error")
+                lapsed = [r["account"] for r in failed if banksync.consent_lapsed(r["error"])]
+                if lapsed:
+                    flash(_f("The bank consent is over for {names}. Connect again with the button on the overview or the account page.",
+                             names=", ".join(lapsed)), "error")
             elif not results:
                 flash(_t("No account is connected to a bank yet."), "error")
             else:
@@ -3269,6 +3279,12 @@ def settings_page(section: str = "general"):
         # settings page that hangs when the network does.
         try:
             check = {"ok": True, "application": banksync.client().application()}
+            # The credentials can be fine while every consent behind
+            # them is over; the test answers both.
+            try:
+                check["reconnect"] = banksync.check_sessions()
+            except Exception:                       # noqa: BLE001
+                check["reconnect"] = banksync.reconnect_needed()
         except Exception as exc:                    # noqa: BLE001
             check = {"ok": False, "error": str(exc)}
 

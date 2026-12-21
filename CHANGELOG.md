@@ -11,6 +11,40 @@ minor bump is a feature and a patch is a fix; nothing here is a stable API yet.
 > changelog was introduced. They are accurate about what changed and rounded to
 > the day, not the hour.
 
+## [0.82.0] — 2026-12-21
+
+### Added
+- **A consent that is over says so, with the button to fix it.** When the
+  bank ends a consent — after 90 days, or earlier, as DKB does — the sync
+  error used to be the API's raw `401 … CLOSED_SESSION`. Now the account
+  page, the overview and the sync message say in words that the consent
+  has run out, and a **Connect DKB again** button goes straight to that
+  bank's login: no bank to pick, the link already knows which. One
+  consent covers every account it served, so one press renews them all.
+  The bank's own words stay readable under *What the bank said*.
+- **Settings → Enable Banking → Test checks the consents too.** It asks
+  Enable Banking how every consent in use stands, and lists the ones
+  that are over with the same button — or says every consent is valid.
+
+### Fixed
+- **Renewing a consent mixed up the accounts.** The first bank account
+  in a consent always went to the account you pressed *Connect* on, and
+  DKB lists the savings account first: the current account got the
+  savings account's IBAN and balance, the current account was created a
+  second time, and the real savings account was left unconnected. Each
+  bank account now goes to the account that is already its own — by
+  uid, IBAN or hash, and where two accounts claim it, the one holding
+  its history. Connecting again heals what the bug left behind: the
+  links go back where they belong, bookings that landed in the wrong
+  account move home, and the account made twice is left without a
+  connection, to be deleted.
+- **Disconnecting one account ended the consent for all of them.** A
+  consent usually covers several accounts; it is now ended at the bank
+  only when the last account it served is disconnected.
+- The Enable Banking form now shows *stored — paste again to replace*
+  when credentials are stored, instead of an empty field that looked as
+  if nothing was configured.
+
 ## [0.81.1] — 2026-11-17
 
 ### Fixed

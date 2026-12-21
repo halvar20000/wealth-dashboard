@@ -41,7 +41,7 @@ AUTH_RESPONSE = {
 
 SESSION_RESPONSE = {
     "session_id": "sess-abcdef123456",
-    "access": {"valid_until": "2027-01-01T00:00:00+00:00"},
+    "access": {"valid_until": "2030-01-01T00:00:00+00:00"},
     "aspsp": {"name": "DKB", "country": "DE"},
     "accounts": [
         {
@@ -126,6 +126,10 @@ TRANSACTIONS_PAGE_2 = {
     ],
 }
 
+# What GET /sessions/{id} reports. A test sets it to CLOSED to play a
+# consent the bank has ended.
+SESSION_STATUS = "AUTHORIZED"
+
 APPLICATION_RESPONSE = {
     "name": "wealth-dashboard-test",
     "redirect_urls": ["http://localhost:8000/connect/callback"],
@@ -167,6 +171,9 @@ class FakeBank:
             return 200, json.dumps(SESSION_RESPONSE).encode()
         if method == "DELETE" and path.startswith("/sessions/"):
             return 200, b""
+        if method == "GET" and path.startswith("/sessions/"):
+            return 200, json.dumps({"session_id": path.rsplit("/", 1)[-1],
+                                    "status": SESSION_STATUS}).encode()
         if path.endswith("/balances"):
             return 200, json.dumps(BALANCES_RESPONSE).encode()
         if path.endswith("/transactions"):
