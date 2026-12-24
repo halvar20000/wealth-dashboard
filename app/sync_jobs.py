@@ -18,9 +18,12 @@ from __future__ import annotations
 import threading
 from datetime import datetime, timezone
 
-from . import brokers
+from . import brokers, settings
 from .banks import sync as banksync
-from .db import get_conn
+from .db import get_conn, get_state
+
+PROVIDERS = {"saxo": "Saxo", "kraken": "Kraken", "ibkr": "Interactive Brokers",
+             "trading212": "Trading 212", "traderepublic": "Trade Republic"}
 
 _lock = threading.Lock()
 _state: dict = {"running": False, "items": [], "started_at": None, "finished_at": None}
@@ -59,6 +62,50 @@ def status() -> dict:
     snap["failed"] = sum(1 for it in items if it["status"] == "error")
     snap["inserted"] = sum(it["inserted"] or 0 for it in items)
     return snap
+
+
+def connections(now: datetime | None = None) -> list[dict]:
+    """Every connected account, bank and broker alike, graded as the
+    overview grades the banks: when it last synced, and what is wrong.
+
+    A broker has no consent that runs out on a date, so it is red for an
+    error or two days of silence, and yellow for half a day of it.
+    """
+    now = now or datetime.now(timezone.utc)
+    keep = ("account_id", "account", "last_sync_at", "days_left", "error", "status", "hint")
+    out = [dict({k: h[k] for k in keep}, kind="bank", source=h["bank"],
+                lapsed=h["hint"] == "expired") for h in banksync.health(now)]
+    for l in brokers.links():
+        last = banksync._parse_iso(l["last_sync_at"])
+        age_h = (now - last).total_seconds() / 3600 if last else None
+        if l["last_error"]:
+            grade = ("red", "error")
+        elif age_h is None:
+            grade = ("red", "never")
+        elif age_h >= 48:
+            grade = ("red", "stale")
+        elif age_h >= 12:
+            grade = ("yellow", "old")
+        else:
+            grade = ("green", "ok")
+        out.append({"account_id": l["account_id"], "account": l["account"],
+                    "last_sync_at": l["last_sync_at"], "days_left": None,
+                    "error": l["last_error"], "status": grade[0], "hint": grade[1],
+                    "kind": "broker", "source": PROVIDERS.get(l["provider"], l["provider"]),
+                    "lapsed": False})
+    order = {"red": 0, "yellow": 1, "green": 2}
+    out.sort(key=lambda c: (order[c["status"]], c["account"]))
+    return out
+
+
+def report() -> dict:
+    """The whole sync card for a client without the page: the run, the
+    connections behind it, and when the daily sync last ran and runs next."""
+    cfg = settings.load()
+    return {"run": status(), "connections": connections(),
+            "auto": {"enabled": bool(cfg.get("auto_sync", True)),
+                     "time": cfg.get("sync_time") or "12:00",
+                     "last": get_state("last_auto_sync")}}
 
 
 def is_running() -> bool:
