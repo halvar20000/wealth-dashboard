@@ -1126,6 +1126,25 @@ def _sync():
     return banksync.sync_all()
 
 
+@tool("sync_start", "Start syncing every connected bank and broker account in the "
+      "background, or join the run already going. Answers at once, with what "
+      "`sync_status` answers and `started`; call `sync_status` to follow it.")
+def _sync_start():
+    from . import sync_jobs
+    started = sync_jobs.start()
+    return dict(sync_jobs.report(), started=started)
+
+
+@tool("sync_status", "The sync of all accounts. `run`: the run in progress or the "
+      "last one started by hand, account by account (pending, running, ok, error), with "
+      "new bookings and errors. `connections`: every connected account graded "
+      "green/yellow/red with its last sync; `lapsed` means the bank consent is over "
+      "and has to be given again on the dashboard. `auto`: the daily sync.")
+def _sync_status():
+    from . import sync_jobs
+    return sync_jobs.report()
+
+
 @tool("cashflow",
       "Income, spending and investment per calendar month, with the categories "
       "behind them and the average per month. Every currency is counted, "

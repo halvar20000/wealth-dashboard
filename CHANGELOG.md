@@ -11,6 +11,18 @@ minor bump is a feature and a patch is a fix; nothing here is a stable API yet.
 > changelog was introduced. They are accurate about what changed and rounded to
 > the day, not the hour.
 
+## [0.84.0] — 2026-12-24
+
+### Added
+- **The phone apps can show the bank sync.** Two new tools, over MCP and
+  REST: `sync_start` starts the background sync of every connected
+  account and answers at once, and `sync_status` reports its progress
+  account by account, how each bank and broker connection stands —
+  with a consent that is over flagged as such — and when the daily sync
+  last ran and runs next. It is the same run as the one on the Settings
+  page: started on the phone, it shows in the browser, and the other
+  way round.
+
 ## [0.83.0] — 2026-12-21
 
 ### Added

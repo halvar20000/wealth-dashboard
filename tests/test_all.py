@@ -4927,6 +4927,36 @@ try:
 finally:
     banksync.sync_all = _real_sync_all
 check("sync_banks runs the sync and returns its report", synced[0]["inserted"], 3)
+# The phone's sync page: the same run as the Settings card, and how each
+# connection stands.
+from app import brokers as _brokers                                   # noqa: E402
+_real_start_job, _real_links = sync_jobs.start, _brokers.links
+sync_jobs.start = lambda background=True: _real_start_job(background=False)
+try:
+    begun = call("sync_start")
+finally:
+    sync_jobs.start = _real_start_job
+check("sync_start starts the run and answers with it", (begun["started"], begun["run"]["running"]), (True, False))
+check("...account by account", begun["run"]["total"], len(begun["run"]["items"]))
+status_ = call("sync_status")
+check("sync_status lists the connections", {c_["kind"] for c_ in status_["connections"]} >= {"bank"}, True)
+check("...without the session behind them", any("session_id" in c_ for c_ in status_["connections"]), False)
+check("...and says when the daily sync runs", set(status_["auto"]), {"enabled", "time", "last"})
+_now = datetime(2026, 9, 11, 12, 0, tzinfo=timezone.utc)
+_brokers.links = lambda account_id=None: [
+    dict(account_id=1, account=n, provider="traderepublic", last_sync_at=at, last_error=e)
+    for n, at, e in (("a", "2026-09-11T11:00:00+00:00", None), ("b", "2026-09-10T20:00:00+00:00", None),
+                     ("c", "2026-09-08T11:00:00+00:00", None), ("d", None, None),
+                     ("e", "2026-09-11T11:00:00+00:00", "login"))]
+try:
+    graded = {c_["account"]: (c_["status"], c_["hint"], c_["source"])
+              for c_ in sync_jobs.connections(_now) if c_["kind"] == "broker"}
+finally:
+    _brokers.links = _real_links
+check("a broker is graded by its last sync and its error", graded,
+      {"a": ("green", "ok", "Trade Republic"), "b": ("yellow", "old", "Trade Republic"),
+       "c": ("red", "stale", "Trade Republic"), "d": ("red", "never", "Trade Republic"),
+       "e": ("red", "error", "Trade Republic")})
 check("refresh_prices prices the holdings", call("refresh_prices")["priced"] >= 1, True)
 # The phone's cheap refresh: quotes and rates, no bank touched. A rate
 # server that is down must not fail the call — the prices are the point.
